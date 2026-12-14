@@ -1,0 +1,91 @@
+import dotenv from "dotenv";
+import nodemailer from "nodemailer";
+
+process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = 0;
+
+dotenv.config();
+
+function createTransporter() {
+  const user = process.env.SMTP_USER?.trim();
+  const pass = process.env.SMTP_PASS?.replace(/\s/g, "");
+
+  if (!user || !pass) {
+    throw new Error(
+      "SMTP_USER or SMTP_PASS is missing in .env file"
+    );
+  }
+
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST || "smtp.gmail.com",
+    port: Number(process.env.SMTP_PORT || 465),
+    secure: Number(process.env.SMTP_PORT || 465) === 465,
+
+    auth: {
+      user,
+      pass,
+    },
+
+    connectionTimeout: 20000,
+    greetingTimeout: 20000,
+    socketTimeout: 30000,
+  });
+}
+
+export async function verifyEmailConnection(): Promise<boolean> {
+  const transporter = createTransporter();
+
+  try {
+    await transporter.verify();
+
+    console.log("SMTP connection verified successfully");
+
+    return true;
+  } catch (error: any) {
+    console.error(
+      "SMTP verification failed:",
+      error.message
+    );
+
+    throw error;
+  } finally {
+    transporter.close();
+  }
+}
+
+export async function sendVenuecartEmail(
+  to: string,
+  subject: string,
+  html: string
+) {
+  const transporter = createTransporter();
+
+  try {
+    const user = process.env.SMTP_USER!.trim();
+
+    const result = await transporter.sendMail({
+      from: {
+        name: "Venuecart",
+        address: user,
+      },
+      to,
+      subject,
+      html,
+    });
+
+    console.log(
+      "Venuecart email sent successfully:",
+      result.messageId
+    );
+
+    return result;
+  } catch (error: any) {
+    console.error(
+      "Venuecart email failed:",
+      error.message
+    );
+
+    throw error;
+  } finally {
+    transporter.close();
+  }
+}
