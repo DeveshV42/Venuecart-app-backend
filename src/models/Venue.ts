@@ -9,6 +9,25 @@ const venueSchema = new Schema(
       required: true
     },
 
+    ownerName: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+
+    ownerPhone: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+
+    ownerEmail: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: ""
+    },
+
     name: {
       type: String,
       required: true,

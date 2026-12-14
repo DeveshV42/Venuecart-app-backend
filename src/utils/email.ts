@@ -11,20 +11,20 @@ function createTransporter() {
 
   if (!user || !pass) {
     throw new Error(
-      "SMTP_USER or SMTP_PASS is missing in .env file"
+      "SMTP_USER or SMTP_PASS is missing in .env"
     );
   }
 
+  const port = Number(process.env.SMTP_PORT || 465);
+
   return nodemailer.createTransport({
     host: process.env.SMTP_HOST || "smtp.gmail.com",
-    port: Number(process.env.SMTP_PORT || 465),
-    secure: Number(process.env.SMTP_PORT || 465) === 465,
-
+    port,
+    secure: port === 465,
     auth: {
       user,
       pass,
     },
-
     connectionTimeout: 20000,
     greetingTimeout: 20000,
     socketTimeout: 30000,
@@ -36,17 +36,8 @@ export async function verifyEmailConnection(): Promise<boolean> {
 
   try {
     await transporter.verify();
-
     console.log("SMTP connection verified successfully");
-
     return true;
-  } catch (error: any) {
-    console.error(
-      "SMTP verification failed:",
-      error.message
-    );
-
-    throw error;
   } finally {
     transporter.close();
   }
@@ -60,30 +51,38 @@ export async function sendVenuecartEmail(
   const transporter = createTransporter();
 
   try {
-    const user = process.env.SMTP_USER!.trim();
+    const from = process.env.SMTP_USER!.trim();
 
     const result = await transporter.sendMail({
       from: {
         name: "Venuecart",
-        address: user,
+        address: from,
       },
       to,
       subject,
       html,
     });
 
-    console.log(
-      "Venuecart email sent successfully:",
-      result.messageId
-    );
+    const tracking = {
+      from,
+      to,
+      subject,
+      messageId: result.messageId,
+      accepted: result.accepted.map(String),
+      rejected: result.rejected.map(String),
+      response: result.response,
+      status:
+        result.accepted.length > 0
+          ? "sent"
+          : "failed",
+      sentAt: new Date(),
+    };
 
-    return result;
+    console.log("Venuecart email tracking:", tracking);
+
+    return tracking;
   } catch (error: any) {
-    console.error(
-      "Venuecart email failed:",
-      error.message
-    );
-
+    console.error("Venuecart email failed:", error.message);
     throw error;
   } finally {
     transporter.close();

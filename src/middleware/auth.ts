@@ -12,30 +12,54 @@ export interface AuthRequest extends Request {
   };
 }
 
+function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+
+  if (!secret) {
+    throw new Error("JWT_SECRET is not configured");
+  }
+
+  return secret;
+}
+
 export async function auth(
   req: AuthRequest,
   res: Response,
   next: NextFunction
 ) {
   try {
-    const token = req.header("Authorization")?.replace(/^Bearer\s+/i, "");
+    const authorization = req.header("Authorization");
+
+    if (!authorization?.startsWith("Bearer ")) {
+      return res.status(401).json({
+        message: "Authentication token missing"
+      });
+    }
+
+    const token = authorization.slice(7).trim();
 
     if (!token) {
       return res.status(401).json({
-        message: "Authentication required"
+        message: "Authentication token missing"
       });
     }
 
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || "dev-secret"
-    ) as { id: string };
+      getJwtSecret()
+    ) as jwt.JwtPayload;
+
+    if (!decoded.id) {
+      return res.status(401).json({
+        message: "Invalid token payload"
+      });
+    }
 
     const user = await User.findById(decoded.id);
 
     if (!user || !user.active) {
       return res.status(401).json({
-        message: "Invalid account"
+        message: "Invalid or inactive account"
       });
     }
 
@@ -46,10 +70,31 @@ export async function auth(
       email: user.email
     };
 
-    next();
-  } catch {
-    return res.status(401).json({
-      message: "Invalid or expired token"
+    return next();
+
+  } catch (error: any) {
+    console.error("AUTH ERROR:", error.name, error.message);
+
+    if (error.name === "TokenExpiredError") {
+      return res.status(401).json({
+        message: "Session expired. Please login again."
+      });
+    }
+
+    if (error.name === "JsonWebTokenError") {
+      return res.status(401).json({
+        message: "Invalid authentication token"
+      });
+    }
+
+    if (error.message === "JWT_SECRET is not configured") {
+      return res.status(500).json({
+        message: "Server authentication configuration error"
+      });
+    }
+
+    return res.status(500).json({
+      message: "Authentication verification failed"
     });
   }
 }

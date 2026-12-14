@@ -7,6 +7,8 @@ import path from "path";
 import { randomBytes } from "crypto";
 
 import Venue from "../models/Venue";
+import User from "../models/User";
+
 import {
   auth,
   allowRoles,
@@ -15,7 +17,7 @@ import {
 
 const router = Router();
 
-// Local image storage directory.
+// Image upload directory
 const uploadDirectory = path.resolve(
   process.cwd(),
   "uploads",
@@ -34,6 +36,7 @@ const storage = multer.diskStorage({
   destination: (_req, _file, callback) => {
     callback(null, uploadDirectory);
   },
+
   filename: (_req, file, callback) => {
     const extension = allowedMimeTypes[file.mimetype];
 
@@ -61,7 +64,7 @@ const imageUpload = multer({
   }
 });
 
-// Handle upload errors before reaching the route.
+// Handle image upload errors
 const handleImageUpload = (
   req: any,
   res: any,
@@ -78,6 +81,7 @@ const handleImageUpload = (
   });
 };
 
+// Venue validation
 const venueSchema = z.object({
   name: z.string().trim().min(2),
   description: z.string().optional(),
@@ -90,6 +94,7 @@ const venueSchema = z.object({
   images: z.array(z.string().url()).optional()
 });
 
+// Normalize values
 const normalizeValue = (value: unknown): string => {
   return String(value ?? "")
     .trim()
@@ -97,6 +102,7 @@ const normalizeValue = (value: unknown): string => {
     .replace(/\s+/g, " ");
 };
 
+// Remove duplicate venues
 const removeDuplicateVenues = (venues: any[]) => {
   const unique = new Map<string, any>();
 
@@ -123,8 +129,7 @@ const removeDuplicateVenues = (venues: any[]) => {
   return Array.from(unique.values());
 };
 
-// POST: Upload venue images.
-// Returns public URLs that can be saved in MongoDB.
+// POST: Upload venue images
 router.post(
   "/upload",
   auth,
@@ -160,7 +165,8 @@ router.post(
   }
 );
 
-// GET: Browse approved venues.
+// GET: Browse approved venues
+// Owner's private contact details are excluded.
 router.get("/", async (req, res) => {
   try {
     const filter: any = {
@@ -178,6 +184,7 @@ router.get("/", async (req, res) => {
     }
 
     const venues = await Venue.find(filter)
+      .select("-ownerName -ownerPhone -ownerEmail")
       .populate("owner", "name")
       .sort({ createdAt: -1 })
       .limit(200);
@@ -192,8 +199,7 @@ router.get("/", async (req, res) => {
   }
 });
 
-// GET: Owner's venues.
-// Keep before GET /:id.
+// GET: Owner's venues
 router.get(
   "/mine",
   auth,
@@ -217,13 +223,16 @@ router.get(
   }
 );
 
-// GET: Single approved venue.
+// GET: Single approved venue
+// Owner's private contact details are excluded.
 router.get("/:id", async (req, res) => {
   try {
     const venue = await Venue.findOne({
       _id: req.params.id,
       status: "approved"
-    }).populate("owner", "name");
+    })
+      .select("-ownerName -ownerPhone -ownerEmail")
+      .populate("owner", "name");
 
     if (!venue) {
       return res.status(404).json({
@@ -241,7 +250,7 @@ router.get("/:id", async (req, res) => {
   }
 });
 
-// POST: Create venue.
+// POST: Create venue with owner details
 router.post(
   "/",
   auth,
@@ -259,10 +268,34 @@ router.post(
         });
       }
 
+      // Fetch logged-in owner's details
+      const owner = await User.findById(req.user!.id).select(
+        "name email phone"
+      );
+
+      if (!owner) {
+        return res.status(404).json({
+          message: "Owner account not found"
+        });
+      }
+
+      // Create venue with owner information
       const venue = await Venue.create({
         ...parsed.data,
-        owner: req.user!.id,
+
+        owner: owner._id,
+        ownerName: owner.name,
+        ownerPhone: owner.phone || "",
+        ownerEmail: owner.email,
+
         status: "pending"
+      });
+
+      console.log("VENUE CREATED:", {
+        venueId: venue._id,
+        ownerName: venue.ownerName,
+        ownerPhone: venue.ownerPhone,
+        ownerEmail: venue.ownerEmail
       });
 
       return res.status(201).json({
@@ -279,7 +312,7 @@ router.post(
   }
 );
 
-// PATCH: Update venue.
+// PATCH: Update venue
 router.patch(
   "/:id",
   auth,
@@ -326,7 +359,7 @@ router.patch(
   }
 );
 
-// DELETE: Delete venue.
+// DELETE: Delete venue
 router.delete(
   "/:id",
   auth,
