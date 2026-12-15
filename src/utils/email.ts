@@ -1,35 +1,61 @@
 import dotenv from "dotenv";
 import nodemailer from "nodemailer";
 
-process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = 0;
+// process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = 0;
 
 dotenv.config();
+
+// function createTransporter() {
+//   const user = process.env.SMTP_USER?.trim();
+//   const pass = process.env.SMTP_PASS?.replace(/\s/g, "");
+
+//   if (!user || !pass) {
+//     throw new Error(
+//       "SMTP_USER or SMTP_PASS is missing in .env"
+//     );
+//   }
+
+//   const port = Number(process.env.SMTP_PORT || 465);
+
+//   return nodemailer.createTransport({
+//     host: process.env.SMTP_HOST || "smtp.gmail.com",
+//     port,
+//     secure: port === 465,
+//     auth: {
+//       user,
+//       pass,
+//     },
+//     connectionTimeout: 20000,
+//     greetingTimeout: 20000,
+//     socketTimeout: 30000,
+//   });
+// }
+
 
 function createTransporter() {
   const user = process.env.SMTP_USER?.trim();
   const pass = process.env.SMTP_PASS?.replace(/\s/g, "");
 
   if (!user || !pass) {
-    throw new Error(
-      "SMTP_USER or SMTP_PASS is missing in .env"
-    );
+    throw new Error("SMTP_USER or SMTP_PASS is missing");
   }
 
-  const port = Number(process.env.SMTP_PORT || 465);
-
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST || "smtp.gmail.com",
-    port,
-    secure: port === 465,
+    service: "gmail",
     auth: {
       user,
       pass,
+    },
+    tls: {
+      rejectUnauthorized: true,
+      minVersion: "TLSv1.2",
     },
     connectionTimeout: 20000,
     greetingTimeout: 20000,
     socketTimeout: 30000,
   });
 }
+
 
 export async function verifyEmailConnection(): Promise<boolean> {
   const transporter = createTransporter();

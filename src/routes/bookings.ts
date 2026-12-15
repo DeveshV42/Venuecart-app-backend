@@ -435,7 +435,12 @@ router.patch(
   auth,
   async (req: AuthRequest, res) => {
     try {
-      if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      // if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      const bookingId = Array.isArray(req.params.id)
+  ? req.params.id[0]
+  : req.params.id;
+
+if (!bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
         return res.status(400).json({
           success: false,
           message: "Invalid booking ID",
