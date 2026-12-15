@@ -456,7 +456,6 @@ if (!bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
         });
       }
 
-      // const booking = await Booking.findById(req.params.id)
          const booking = await Booking.findById(bookingId)
         .populate({
           path: "venue",
