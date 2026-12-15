@@ -197,6 +197,15 @@ if (!isVercel) {
   );
 }
 
+// Root route
+app.get("/", (_req, res) => {
+  res.json({
+    success: true,
+    message: "Venuecart API is running",
+    health: "/api/health",
+  });
+});
+
 // Health check
 app.get("/api/health", (_req, res) => {
   res.json({
