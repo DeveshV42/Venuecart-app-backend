@@ -1,20 +1,4 @@
 
-// import mongoose from "mongoose";
-
-// export async function connectDB() {
-//   const uri = process.env.MONGODB_URI;
-
-//   if (!uri) {
-//     throw new Error("MONGODB_URI is missing");
-//   }
-
-//   await mongoose.connect(uri);
-
-//   console.log("MongoDB connected successfully");
-// }
-
-
-
 import mongoose from "mongoose";
 
 type MongooseCache = {
@@ -27,7 +11,7 @@ declare global {
 }
 
 const cached: MongooseCache =
-  global.mongooseCache ??
+  global.mongooseCache ||
   (global.mongooseCache = {
     conn: null,
     promise: null,
@@ -40,15 +24,24 @@ export async function connectDB() {
     throw new Error("MONGODB_URI is missing");
   }
 
-  if (mongoose.connection.readyState === 1) {
-    cached.conn = mongoose;
-    return mongoose;
+  // Reuse existing connection
+  if (cached.conn && mongoose.connection.readyState === 1) {
+    return cached.conn;
   }
 
+  // Reuse connection being established
   if (!cached.promise) {
     cached.promise = mongoose
-      .connect(uri)
-      .then(() => mongoose)
+      .connect(uri, {
+        maxPoolSize: 10,
+        minPoolSize: 0,
+        serverSelectionTimeoutMS: 10000,
+        maxIdleTimeMS: 10000,
+      })
+      .then(() => {
+        console.log("MongoDB connected successfully");
+        return mongoose;
+      })
       .catch((error) => {
         cached.promise = null;
         cached.conn = null;
@@ -56,5 +49,7 @@ export async function connectDB() {
       });
   }
 
-  return cached.promise;
+  cached.conn = await cached.promise;
+
+  return cached.conn;
 }
