@@ -1,3 +1,4 @@
+
 import { Router } from "express";
 import mongoose from "mongoose";
 import { z } from "zod";
@@ -12,6 +13,7 @@ import {
 } from "../middleware/auth";
 
 import { sendVenuecartEmail } from "../utils/email";
+import { getRealtimeEmitter } from "../realtime/emitter";
 
 const router = Router();
 
@@ -162,6 +164,40 @@ router.post(
 
       const owner: any = venue.owner;
       const customer: any = booking.customer;
+
+      // =====================================
+      // REALTIME: NEW BOOKING NOTIFICATION
+      // =====================================
+
+      try {
+        const ownerId = owner?._id
+          ? String(owner._id)
+          : String(venue.owner);
+
+        const emitter = await getRealtimeEmitter();
+
+        const eventData = {
+          bookingId: String(booking._id),
+          status: "pending",
+        };
+
+        if (ownerId) {
+          emitter
+            .to(`owner:${ownerId}`)
+            .emit("booking:new", eventData);
+        }
+
+        emitter
+          .to("admin")
+          .emit("booking:new", eventData);
+
+        console.log("Realtime new booking event sent");
+      } catch (realtimeError: any) {
+        console.error(
+          "Realtime booking notification failed:",
+          realtimeError?.message || realtimeError
+        );
+      }
 
       let emailSent = false;
 
@@ -434,12 +470,11 @@ router.patch(
   auth,
   async (req: AuthRequest, res) => {
     try {
-      // if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       const bookingId = Array.isArray(req.params.id)
-  ? req.params.id[0]
-  : req.params.id;
+        ? req.params.id[0]
+        : req.params.id;
 
-if (!bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
+      if (!bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
         return res.status(400).json({
           success: false,
           message: "Invalid booking ID",
@@ -455,7 +490,7 @@ if (!bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
         });
       }
 
-         const booking = await Booking.findById(bookingId)
+      const booking = await Booking.findById(bookingId)
         .populate({
           path: "venue",
           populate: {
@@ -540,6 +575,40 @@ if (!bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
         { $set: { status } }
       );
 
+      // =====================================
+      // REALTIME: BOOKING STATUS NOTIFICATION
+      // =====================================
+
+      try {
+        const emitter = await getRealtimeEmitter();
+
+        const eventData = {
+          bookingId: String(booking._id),
+          status,
+        };
+
+        emitter
+          .to(`customer:${bookingCustomerId}`)
+          .emit("booking:updated", eventData);
+
+        if (venueOwnerId) {
+          emitter
+            .to(`owner:${venueOwnerId}`)
+            .emit("booking:updated", eventData);
+        }
+
+        emitter
+          .to("admin")
+          .emit("booking:updated", eventData);
+
+        console.log("Realtime booking status event sent");
+      } catch (realtimeError: any) {
+        console.error(
+          "Realtime status notification failed:",
+          realtimeError?.message || realtimeError
+        );
+      }
+
       let customerEmailSent = false;
 
       if (isOwner && status === "confirmed") {
@@ -554,8 +623,6 @@ if (!bookingId || !mongoose.Types.ObjectId.isValid(bookingId)) {
           });
         } else {
           try {
-            const eventDate = new Date(booking.eventDate);
-
             const ownerPhone = owner?.phone?.trim()
               ? `+91 ${owner.phone}`
               : "Not provided by venue owner";
