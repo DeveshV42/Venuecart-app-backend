@@ -19,47 +19,71 @@ if (!jwtSecret) {
   throw new Error("JWT_SECRET is not configured");
 }
 
-// Redis connections
+// Redis publisher
 const pubClient = new Redis(redisUrl, {
   lazyConnect: true,
   maxRetriesPerRequest: null,
 });
 
+// Redis subscriber
 const subClient = pubClient.duplicate({
   lazyConnect: true,
   maxRetriesPerRequest: null,
 });
 
+// Redis connection
 const redisReady = Promise.all([
   pubClient.connect(),
   subClient.connect(),
-]);
+])
+  .then(() => {
+    console.log("Venuecart Socket.IO Redis connected");
+  })
+  .catch((error) => {
+    console.error(
+      "Venuecart Socket.IO Redis connection failed:",
+      error?.message || error
+    );
+    throw error;
+  });
 
-// HTTP + Socket.IO server
+// HTTP server
 const server = http.createServer();
 
+// Socket.IO server
 const io = new Server(server, {
+  path: "/api/socket-io/socket.io",
+
   transports: ["websocket"],
+
   cors: {
     origin: true,
     credentials: true,
   },
+
   adapter: createAdapter(pubClient, subClient),
 });
 
-// Authenticate every socket using the existing JWT
+// Authenticate users using JWT
 io.use(async (socket, next) => {
   try {
     await redisReady;
     await connectDB();
 
-    const token = String(socket.handshake.auth?.token || "");
+    const token = String(
+      socket.handshake.auth?.token || ""
+    );
 
     if (!token) {
-      return next(new Error("Authentication token missing"));
+      return next(
+        new Error("Authentication token missing")
+      );
     }
 
-    const decoded = jwt.verify(token, jwtSecret) as jwt.JwtPayload;
+    const decoded = jwt.verify(
+      token,
+      jwtSecret
+    ) as jwt.JwtPayload;
 
     if (!decoded.id) {
       return next(new Error("Invalid token"));
@@ -68,7 +92,9 @@ io.use(async (socket, next) => {
     const user = await User.findById(decoded.id);
 
     if (!user || !user.active) {
-      return next(new Error("Invalid or inactive account"));
+      return next(
+        new Error("Invalid or inactive account")
+      );
     }
 
     const role = String(user.role);
@@ -82,12 +108,16 @@ io.use(async (socket, next) => {
 
     next();
   } catch (error: any) {
-    console.error("Socket authentication error:", error.message);
+    console.error(
+      "Socket authentication error:",
+      error?.message || error
+    );
+
     next(new Error("Socket authentication failed"));
   }
 });
 
-// Secure private rooms
+// Join authenticated private rooms
 io.on("connection", (socket) => {
   const userId = socket.data.userId;
   const role = socket.data.role;
@@ -104,11 +134,17 @@ io.on("connection", (socket) => {
     socket.join("admin");
   }
 
-  console.log(`Venuecart socket connected: ${role}`);
+  console.log(
+    `Venuecart socket connected: ${role} (${userId})`
+  );
 
-  socket.on("disconnect", () => {
-    console.log(`Venuecart socket disconnected: ${role}`);
+  socket.on("disconnect", (reason) => {
+    console.log(
+      `Venuecart socket disconnected: ${role}`,
+      reason
+    );
   });
 });
 
+// Export HTTP server for Vercel WebSocket Function
 export default server;
