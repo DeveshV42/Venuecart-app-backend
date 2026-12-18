@@ -40,7 +40,9 @@ const emitVenueRealtime = async (
       emitter.to(room).emit(event, eventData);
     }
 
-    console.log(`Realtime ${event} sent for venue: ${venueId}`);
+    console.log(
+      `Realtime ${event} sent for venue: ${venueId}`
+    );
   } catch (error: any) {
     console.error(
       `Realtime ${event} failed:`,
@@ -48,10 +50,6 @@ const emitVenueRealtime = async (
     );
   }
 };
-
-// ==========================================
-// HELPERS
-// ==========================================
 
 const escapeRegex = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -82,10 +80,10 @@ const parseStringArray = (value: any): string[] | null => {
 router.get("/stats", async (_req, res) => {
   try {
     const [users, venues, pendingVenues, bookings] = await Promise.all([
-      User.countDocuments().exec(),
-      Venue.countDocuments().exec(),
-      Venue.countDocuments({ status: "pending" }).exec(),
-      Booking.countDocuments().exec()
+      User.countDocuments(),
+      Venue.countDocuments(),
+      Venue.countDocuments({ status: "pending" }),
+      Booking.countDocuments()
     ]);
 
     return res.json({
@@ -128,13 +126,8 @@ router.get("/users", async (req, res) => {
       });
     }
 
-    if (role !== "all") {
-      filter.role = role;
-    }
-
-    if (active !== "all") {
-      filter.active = active === "true";
-    }
+    if (role !== "all") filter.role = role;
+    if (active !== "all") filter.active = active === "true";
 
     if (search) {
       const regex = new RegExp(escapeRegex(search), "i");
@@ -149,9 +142,7 @@ router.get("/users", async (req, res) => {
     const users = await User.find(filter)
       .select("-passwordHash")
       .sort({ createdAt: -1 })
-      .limit(LIMIT)
-      .lean()
-      .exec();
+      .limit(LIMIT);
 
     return res.json(users);
 
@@ -178,10 +169,7 @@ router.patch("/users/:id", async (req, res) => {
       });
     }
 
-    const existingUser = await User.findById(id)
-      .select("role")
-      .lean()
-      .exec();
+    const existingUser = await User.findById(id);
 
     if (!existingUser) {
       return res.status(404).json({
@@ -262,10 +250,7 @@ router.patch("/users/:id", async (req, res) => {
       id,
       { $set: updates },
       { new: true, runValidators: true }
-    )
-      .select("-passwordHash")
-      .lean()
-      .exec();
+    ).select("-passwordHash");
 
     return res.json({
       success: true,
@@ -302,10 +287,7 @@ router.delete("/users/:id", async (req, res) => {
       });
     }
 
-    const user = await User.findById(id)
-      .select("role")
-      .lean()
-      .exec();
+    const user = await User.findById(id);
 
     if (!user) {
       return res.status(404).json({
@@ -330,7 +312,7 @@ router.delete("/users/:id", async (req, res) => {
       });
     }
 
-    await User.findByIdAndDelete(id).exec();
+    await User.findByIdAndDelete(id);
 
     return res.json({
       success: true,
@@ -347,12 +329,10 @@ router.delete("/users/:id", async (req, res) => {
 });
 
 // ==========================================
-// GET ADMIN VENUES - OPTIMIZED
+// GET ADMIN VENUES
 // ==========================================
 
 router.get("/venues", async (req, res) => {
-  const startedAt = Date.now();
-
   try {
     const allowedStatuses = [
       "pending",
@@ -389,16 +369,7 @@ router.get("/venues", async (req, res) => {
     const venues = await Venue.find(filter)
       .populate("owner", "name email phone")
       .sort({ createdAt: -1 })
-      .limit(LIMIT)
-      .lean()
-      .exec();
-
-    console.log("ADMIN VENUES PERFORMANCE:", {
-      duration: Date.now() - startedAt,
-      count: venues.length,
-      status,
-      searched: Boolean(search)
-    });
+      .limit(LIMIT);
 
     return res.json(venues);
 
@@ -523,9 +494,7 @@ router.patch("/venues/:id", async (req, res) => {
       id,
       { $set: updates },
       { new: true, runValidators: true }
-    )
-      .populate("owner", "name email phone")
-      .exec();
+    ).populate("owner", "name email phone");
 
     if (!venue) {
       return res.status(404).json({
@@ -537,6 +506,7 @@ router.patch("/venues/:id", async (req, res) => {
       (venue.owner as any)?._id || venue.owner
     );
 
+    // REALTIME: ADMIN UPDATED VENUE
     await emitVenueRealtime(
       "venue:updated",
       String(venue._id),
@@ -597,9 +567,7 @@ router.patch("/venues/:id/review", async (req, res) => {
         }
       },
       { new: true, runValidators: true }
-    )
-      .populate("owner", "name email phone")
-      .exec();
+    ).populate("owner", "name email phone");
 
     if (!venue) {
       return res.status(404).json({
@@ -611,6 +579,7 @@ router.patch("/venues/:id/review", async (req, res) => {
       (venue.owner as any)?._id || venue.owner
     );
 
+    // REALTIME: VENUE APPROVED OR REJECTED
     await emitVenueRealtime(
       status === "approved"
         ? "venue:approved"
@@ -654,10 +623,7 @@ router.delete("/venues/:id", async (req, res) => {
       });
     }
 
-    const venue = await Venue.findById(id)
-      .select("owner")
-      .lean()
-      .exec();
+    const venue = await Venue.findById(id);
 
     if (!venue) {
       return res.status(404).json({
@@ -675,13 +641,14 @@ router.delete("/venues/:id", async (req, res) => {
       });
     }
 
-    await Venue.findByIdAndDelete(id).exec();
+    await Venue.findByIdAndDelete(id);
 
     const ownerId = String(venue.owner);
 
+    // REALTIME: ADMIN DELETED VENUE
     await emitVenueRealtime(
       "venue:deleted",
-      String(id),
+      String(venue._id),
       ownerId,
       "deleted",
       [
@@ -738,9 +705,7 @@ router.get("/bookings", async (req, res) => {
       .populate("customer", "name email phone")
       .populate("venue", "name city address")
       .sort({ createdAt: -1 })
-      .limit(LIMIT)
-      .lean()
-      .exec();
+      .limit(LIMIT);
 
     return res.json(bookings);
 
@@ -788,8 +753,7 @@ router.patch("/bookings/:id/status", async (req, res) => {
       { new: true, runValidators: true }
     )
       .populate("customer", "name email phone")
-      .populate("venue", "name city address")
-      .exec();
+      .populate("venue", "name city address");
 
     if (!booking) {
       return res.status(404).json({
