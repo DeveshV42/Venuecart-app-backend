@@ -23,9 +23,9 @@
 
 
  "scripts": {
-  "dev": "tsx watch src/venuecartApp.ts",
+  "dev": "tsx watch src/index.ts",
   "build": "tsc",
-  "start": "node dist/venuecartApp.js",
+  "start": "node dist/index.js",
   "seed:admin": "tsx src/scripts/seedAdmin.ts"
 },
   
