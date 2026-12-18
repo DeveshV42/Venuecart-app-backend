@@ -1,3 +1,4 @@
+
 import dotenv from "dotenv";
 dotenv.config();
 
@@ -23,22 +24,54 @@ const isVercel = process.env.VERCEL === "1";
 
 app.set("trust proxy", 1);
 
+// CORS configuration
+const allowedOrigins = (
+  process.env.CLIENT_ORIGIN || ""
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    // Native Android/iOS apps and server-to-server requests
+    if (!origin) {
+      return callback(null, true);
+    }
+
+    // Allow all origins if explicitly configured
+    if (allowedOrigins.includes("*")) {
+      return callback(null, true);
+    }
+
+    // Allow configured frontend origins
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    console.log("CORS blocked origin:", origin);
+    return callback(new Error("Origin not allowed by CORS"));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: [
+    "Content-Type",
+    "Authorization",
+    "Accept",
+    "X-Requested-With",
+  ],
+  optionsSuccessStatus: 204,
+};
+
+app.use(cors(corsOptions));
+app.options("*", cors(corsOptions));
+
 // Security
 app.use(
   helmet({
     crossOriginResourcePolicy: {
       policy: "cross-origin",
     },
-  })
-);
-
-// CORS
-app.use(
-  cors({
-    origin:
-      process.env.CLIENT_ORIGIN === "*"
-        ? true
-        : process.env.CLIENT_ORIGIN?.split(","),
   })
 );
 
@@ -149,6 +182,4 @@ if (!isVercel) {
   });
 }
 
-// CommonJS export for current TypeScript configuration
-// export = app;
 export default app;
