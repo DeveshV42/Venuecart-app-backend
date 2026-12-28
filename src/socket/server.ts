@@ -13,6 +13,7 @@ import User from "../models/User";
 // ========================================
 
 const PORT = Number(process.env.PORT || 5001);
+
 const REDIS_URL = process.env.REDIS_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
 
@@ -20,8 +21,10 @@ if (!REDIS_URL) {
   throw new Error("REDIS_URL is not configured");
 }
 
-if (!JWT_SECRET) {
-  throw new Error("JWT_SECRET is not configured");
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error(
+    "JWT_SECRET is missing or too short. Configure the same strong secret used by the REST API."
+  );
 }
 
 // ========================================
@@ -39,15 +42,15 @@ const subClient = pubClient.duplicate({
 });
 
 pubClient.on("error", (error) => {
-  console.error("Socket Redis publisher error:", error);
+  console.error("Socket Redis publisher error:", error.message);
 });
 
 subClient.on("error", (error) => {
-  console.error("Socket Redis subscriber error:", error);
+  console.error("Socket Redis subscriber error:", error.message);
 });
 
 // ========================================
-// CONNECT REDIS
+// REDIS CONNECTION
 // ========================================
 
 async function connectRedis(): Promise<void> {
@@ -74,8 +77,6 @@ async function connectRedis(): Promise<void> {
 // ========================================
 
 const httpServer = http.createServer((req, res) => {
-  console.log("REQUEST URL:", req.url);
-
   const pathname = req.url?.split("?")[0];
 
   if (pathname === "/health") {
@@ -105,7 +106,6 @@ const httpServer = http.createServer((req, res) => {
     JSON.stringify({
       success: false,
       message: "Socket server route not found",
-      requestedUrl: req.url,
     })
   );
 });
@@ -114,7 +114,97 @@ const httpServer = http.createServer((req, res) => {
 // SOCKET.IO INSTANCE
 // ========================================
 
-let io: Server;
+let io: Server | null = null;
+
+// ========================================
+// JWT AUTHENTICATION
+// ========================================
+
+async function authenticateSocket(socket: any, next: any) {
+  try {
+    const token = String(
+      socket.handshake.auth?.token || ""
+    ).trim();
+
+    if (!token) {
+      return next(new Error("TOKEN_MISSING"));
+    }
+
+    let decoded: jwt.JwtPayload;
+
+    try {
+      const verified = jwt.verify(token, JWT_SECRET);
+
+      if (
+        typeof verified !== "object" ||
+        verified === null
+      ) {
+        return next(new Error("INVALID_TOKEN"));
+      }
+
+      decoded = verified as jwt.JwtPayload;
+    } catch (error: any) {
+      console.error(
+        "Socket JWT verification failed:",
+        error.name
+      );
+
+      if (error.name === "TokenExpiredError") {
+        return next(new Error("TOKEN_EXPIRED"));
+      }
+
+      if (error.name === "NotBeforeError") {
+        return next(new Error("TOKEN_NOT_ACTIVE"));
+      }
+
+      return next(new Error("INVALID_TOKEN"));
+    }
+
+    const userId =
+      decoded.id ||
+      decoded.userId ||
+      decoded._id;
+
+    if (
+      !userId ||
+      typeof userId !== "string"
+    ) {
+      return next(new Error("USER_ID_MISSING"));
+    }
+
+    const user = await User.findById(userId);
+
+    if (!user) {
+      return next(new Error("USER_NOT_FOUND"));
+    }
+
+    if (!user.active) {
+      return next(new Error("USER_INACTIVE"));
+    }
+
+    const role = String(user.role);
+
+    if (
+      !["customer", "owner", "admin"].includes(role)
+    ) {
+      return next(new Error("INVALID_ROLE"));
+    }
+
+    socket.data.userId = String(user._id);
+    socket.data.role = role;
+
+    return next();
+  } catch (error: any) {
+    console.error(
+      "Socket authentication internal error:",
+      error.message
+    );
+
+    return next(
+      new Error("SOCKET_AUTH_INTERNAL_ERROR")
+    );
+  }
+}
 
 // ========================================
 // START SERVER
@@ -122,21 +212,23 @@ let io: Server;
 
 async function startServer(): Promise<void> {
   try {
-    // 1. Connect MongoDB
+    // 1. MongoDB
     await connectDB();
 
-    console.log("Venuecart Socket.IO MongoDB connected");
+    console.log(
+      "Venuecart Socket.IO MongoDB connected"
+    );
 
-    // 2. Connect Redis
+    // 2. Redis
     await connectRedis();
 
-    // 3. Create Redis adapter
+    // 3. Redis adapter
     const redisAdapter = createAdapter(
       pubClient,
       subClient
     );
 
-    // 4. Initialize Socket.IO
+    // 4. Socket.IO
     io = new Server(httpServer, {
       path: "/api/socket-io/socket.io",
 
@@ -154,82 +246,13 @@ async function startServer(): Promise<void> {
     });
 
     // ========================================
-    // SOCKET AUTHENTICATION
+    // AUTH MIDDLEWARE
     // ========================================
 
-    io.use(async (socket, next) => {
-      try {
-        const token = String(
-          socket.handshake.auth?.token || ""
-        ).trim();
-
-        if (!token) {
-          return next(new Error("TOKEN_MISSING"));
-        }
-
-        let decoded: jwt.JwtPayload;
-
-        try {
-          decoded = jwt.verify(
-            token,
-            JWT_SECRET!
-          ) as jwt.JwtPayload;
-        } catch (error: any) {
-          return next(
-            new Error(
-              error.name === "TokenExpiredError"
-                ? "TOKEN_EXPIRED"
-                : "INVALID_TOKEN"
-            )
-          );
-        }
-
-        const userId =
-          decoded.id ||
-          decoded.userId ||
-          decoded._id;
-
-        if (!userId) {
-          return next(new Error("USER_ID_MISSING"));
-        }
-
-        // Find authenticated user
-        const user = await User.findById(userId);
-
-        if (!user) {
-          return next(new Error("USER_NOT_FOUND"));
-        }
-
-        if (!user.active) {
-          return next(new Error("USER_INACTIVE"));
-        }
-
-        const role = String(user.role);
-
-        if (
-          !["customer", "owner", "admin"].includes(role)
-        ) {
-          return next(new Error("INVALID_ROLE"));
-        }
-
-        socket.data.userId = String(user._id);
-        socket.data.role = role;
-
-        return next();
-      } catch (error: any) {
-        console.error(
-          "Socket authentication error:",
-          error
-        );
-
-        return next(
-          new Error("SOCKET_AUTH_INTERNAL_ERROR")
-        );
-      }
-    });
+    io.use(authenticateSocket);
 
     // ========================================
-    // SOCKET CONNECTION + ROOMS
+    // SOCKET CONNECTION
     // ========================================
 
     io.on("connection", (socket) => {
@@ -241,7 +264,7 @@ async function startServer(): Promise<void> {
         socket.join(`owner:${userId}`);
       }
 
-      // Customer room
+      // Customer rooms
       if (role === "customer") {
         socket.join(`customer:${userId}`);
         socket.join("customers");
@@ -273,7 +296,7 @@ async function startServer(): Promise<void> {
       );
 
       console.log(
-        "Venuecart Socket.IO path: /api/socket-io/socket.io"
+        "Socket path: /api/socket-io/socket.io"
       );
     });
 
@@ -292,7 +315,9 @@ async function startServer(): Promise<void> {
 // ========================================
 
 async function shutdown(): Promise<void> {
-  console.log("Shutting down Socket.IO server...");
+  console.log(
+    "Shutting down Venuecart Socket.IO..."
+  );
 
   try {
     if (io) {
@@ -306,7 +331,9 @@ async function shutdown(): Promise<void> {
       subClient.quit(),
     ]);
 
-    console.log("Venuecart Socket.IO shutdown complete");
+    console.log(
+      "Venuecart Socket.IO shutdown complete"
+    );
 
     process.exit(0);
   } catch (error) {
@@ -319,7 +346,7 @@ process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 
 // ========================================
-// RUN SERVER
+// RUN
 // ========================================
 
 startServer();

@@ -7,13 +7,45 @@ import User from "../models/User";
 
 const router = Router();
 
+// ========================================
+// JWT CONFIGURATION
+// ========================================
+
+const JWT_SECRET = process.env.JWT_SECRET;
+
+if (!JWT_SECRET || JWT_SECRET.length < 32) {
+  throw new Error(
+    "JWT_SECRET is missing or too short. Configure a strong secret of at least 32 characters."
+  );
+}
+
+// ========================================
+// VALIDATION SCHEMAS
+// ========================================
+
 const registerSchema = z.object({
-  name: z.string().min(2).max(80),
-  email: z.string().email(),
+  name: z.string().trim().min(2).max(80),
+  email: z.string().email().max(150),
   phone: z.string().max(20).optional(),
   password: z.string().min(8).max(100),
-  role: z.enum(["customer", "owner"]).default("customer")
+  role: z.enum(["customer", "owner"]).default("customer"),
 });
+
+// ========================================
+// TOKEN GENERATION
+// ========================================
+
+function generateToken(userId: string): string {
+  return jwt.sign(
+    { id: userId },
+    JWT_SECRET,
+    { expiresIn: "7d" }
+  );
+}
+
+// ========================================
+// REGISTER
+// ========================================
 
 router.post("/register", async (req, res) => {
   try {
@@ -21,21 +53,24 @@ router.post("/register", async (req, res) => {
 
     if (!parsed.success) {
       return res.status(400).json({
+        success: false,
         message: "Invalid registration details",
-        errors: parsed.error.flatten()
+        errors: parsed.error.flatten(),
       });
     }
 
     const { name, email, phone, password, role } = parsed.data;
-    const normalizedEmail = email.toLowerCase();
 
-    const existing = await User.findOne({
-      email: normalizedEmail
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
     });
 
-    if (existing) {
+    if (existingUser) {
       return res.status(409).json({
-        message: "Email already registered"
+        success: false,
+        message: "Email already registered",
       });
     }
 
@@ -46,36 +81,57 @@ router.post("/register", async (req, res) => {
       email: normalizedEmail,
       phone,
       passwordHash,
-      role
+      role,
     });
 
-    const token = jwt.sign(
-      { id: user.id },
-      process.env.JWT_SECRET || "dev-secret",
-      { expiresIn: "7d" }
-    );
+    const token = generateToken(String(user._id));
 
-    res.status(201).json({
+    return res.status(201).json({
+      success: true,
+      message: "Registration successful",
       token,
       user: {
-        id: user.id,
+        id: String(user._id),
         name: user.name,
         email: user.email,
-        role: user.role
-      }
+        role: user.role,
+      },
     });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({
-      message: "Registration failed"
+  } catch (error: any) {
+    console.error("Registration error:", error);
+
+    if (error?.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Email already registered",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Registration failed",
     });
   }
 });
 
+// ========================================
+// LOGIN
+// ========================================
+
 router.post("/login", async (req, res) => {
   try {
-    const email = String(req.body.email || "").toLowerCase();
+    const email = String(req.body.email || "")
+      .trim()
+      .toLowerCase();
+
     const password = String(req.body.password || "");
+
+    if (!email || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Email and password are required",
+      });
+    }
 
     const user = await User.findOne({ email })
       .select("+passwordHash");
@@ -86,29 +142,30 @@ router.post("/login", async (req, res) => {
       !(await bcrypt.compare(password, user.passwordHash))
     ) {
       return res.status(401).json({
-        message: "Email or password is incorrect"
+        success: false,
+        message: "Email or password is incorrect",
       });
     }
 
-    const token = jwt.sign(
-      { id: user.id },
-      process.env.JWT_SECRET || "dev-secret",
-      { expiresIn: "7d" }
-    );
+    const token = generateToken(String(user._id));
 
-    res.json({
+    return res.status(200).json({
+      success: true,
+      message: "Login successful",
       token,
       user: {
-        id: user.id,
+        id: String(user._id),
         name: user.name,
         email: user.email,
-        role: user.role
-      }
+        role: user.role,
+      },
     });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({
-      message: "Login failed"
+    console.error("Login error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Login failed",
     });
   }
 });
