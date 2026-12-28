@@ -2,7 +2,7 @@
 import http from "http";
 import jwt from "jsonwebtoken";
 import Redis from "ioredis";
-import { Server } from "socket.io";
+import { Server, Socket } from "socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
 
 import { connectDB } from "../config/db";
@@ -14,7 +14,16 @@ import User from "../models/User";
 
 const PORT = Number(process.env.PORT || 5001);
 
-const REDIS_URL = process.env.REDIS_URL;
+const REDIS_URL: string = (() => {
+  const url = process.env.REDIS_URL;
+
+  if (!url) {
+    throw new Error("REDIS_URL is not configured");
+  }
+
+  return url;
+})();
+
 const JWT_SECRET: string = (() => {
   const secret = process.env.JWT_SECRET;
 
@@ -120,7 +129,10 @@ let io: Server | null = null;
 // JWT AUTHENTICATION
 // ========================================
 
-async function authenticateSocket(socket: any, next: any) {
+async function authenticateSocket(
+  socket: Socket,
+  next: (err?: Error) => void
+): Promise<void> {
   try {
     const token = String(
       socket.handshake.auth?.token || ""
@@ -133,7 +145,10 @@ async function authenticateSocket(socket: any, next: any) {
     let decoded: jwt.JwtPayload;
 
     try {
-      const verified = jwt.verify(token, JWT_SECRET);
+      const verified = jwt.verify(
+        token,
+        JWT_SECRET
+      );
 
       if (
         typeof verified !== "object" ||
@@ -143,17 +158,20 @@ async function authenticateSocket(socket: any, next: any) {
       }
 
       decoded = verified as jwt.JwtPayload;
-    } catch (error: any) {
+    } catch (error: unknown) {
+      const errorName =
+        error instanceof Error ? error.name : "";
+
       console.error(
         "Socket JWT verification failed:",
-        error.name
+        errorName
       );
 
-      if (error.name === "TokenExpiredError") {
+      if (errorName === "TokenExpiredError") {
         return next(new Error("TOKEN_EXPIRED"));
       }
 
-      if (error.name === "NotBeforeError") {
+      if (errorName === "NotBeforeError") {
         return next(new Error("TOKEN_NOT_ACTIVE"));
       }
 
@@ -194,10 +212,10 @@ async function authenticateSocket(socket: any, next: any) {
     socket.data.role = role;
 
     return next();
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error(
       "Socket authentication internal error:",
-      error.message
+      error instanceof Error ? error.message : error
     );
 
     return next(
@@ -212,23 +230,19 @@ async function authenticateSocket(socket: any, next: any) {
 
 async function startServer(): Promise<void> {
   try {
-    // 1. MongoDB
     await connectDB();
 
     console.log(
       "Venuecart Socket.IO MongoDB connected"
     );
 
-    // 2. Redis
     await connectRedis();
 
-    // 3. Redis adapter
     const redisAdapter = createAdapter(
       pubClient,
       subClient
     );
 
-    // 4. Socket.IO
     io = new Server(httpServer, {
       path: "/api/socket-io/socket.io",
 
@@ -245,32 +259,25 @@ async function startServer(): Promise<void> {
       pingTimeout: 20000,
     });
 
-    // ========================================
-    // AUTH MIDDLEWARE
-    // ========================================
-
     io.use(authenticateSocket);
 
     // ========================================
-    // SOCKET CONNECTION
+    // SOCKET CONNECTION + ROOMS
     // ========================================
 
     io.on("connection", (socket) => {
       const userId = socket.data.userId;
       const role = socket.data.role;
 
-      // Owner room
       if (role === "owner") {
         socket.join(`owner:${userId}`);
       }
 
-      // Customer rooms
       if (role === "customer") {
         socket.join(`customer:${userId}`);
         socket.join("customers");
       }
 
-      // Admin room
       if (role === "admin") {
         socket.join("admin");
       }
