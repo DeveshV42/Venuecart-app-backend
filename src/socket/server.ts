@@ -15,17 +15,17 @@ import User from "../models/User";
 const PORT = Number(process.env.PORT || 5001);
 
 const REDIS_URL = process.env.REDIS_URL;
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET: string = (() => {
+  const secret = process.env.JWT_SECRET;
 
-if (!REDIS_URL) {
-  throw new Error("REDIS_URL is not configured");
-}
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      "JWT_SECRET is missing or too short. Configure the same strong secret used by the REST API."
+    );
+  }
 
-if (!JWT_SECRET || JWT_SECRET.length < 32) {
-  throw new Error(
-    "JWT_SECRET is missing or too short. Configure the same strong secret used by the REST API."
-  );
-}
+  return secret;
+})();
 
 // ========================================
 // REDIS CLIENTS

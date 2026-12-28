@@ -11,13 +11,17 @@ const router = Router();
 // JWT CONFIGURATION
 // ========================================
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const JWT_SECRET: string = (() => {
+  const secret = process.env.JWT_SECRET;
 
-if (!JWT_SECRET || JWT_SECRET.length < 32) {
-  throw new Error(
-    "JWT_SECRET is missing or too short. Configure a strong secret of at least 32 characters."
-  );
-}
+  if (!secret || secret.length < 32) {
+    throw new Error(
+      "JWT_SECRET is missing or too short. Configure a strong secret of at least 32 characters."
+    );
+  }
+
+  return secret;
+})();
 
 // ========================================
 // VALIDATION SCHEMAS
