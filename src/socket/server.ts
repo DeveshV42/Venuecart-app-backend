@@ -8,6 +8,10 @@ import { createAdapter } from "@socket.io/redis-adapter";
 import { connectDB } from "../config/db";
 import User from "../models/User";
 
+// ========================================
+// ENVIRONMENT CONFIGURATION
+// ========================================
+
 const PORT = Number(process.env.PORT || 5001);
 const REDIS_URL = process.env.REDIS_URL;
 const JWT_SECRET = process.env.JWT_SECRET;
@@ -20,7 +24,10 @@ if (!JWT_SECRET) {
   throw new Error("JWT_SECRET is not configured");
 }
 
-// Redis clients
+// ========================================
+// REDIS CLIENTS
+// ========================================
+
 const pubClient = new Redis(REDIS_URL, {
   lazyConnect: true,
   maxRetriesPerRequest: null,
@@ -39,7 +46,10 @@ subClient.on("error", (error) => {
   console.error("Socket Redis subscriber error:", error);
 });
 
-// Connect Redis before creating Socket.IO adapter
+// ========================================
+// CONNECT REDIS
+// ========================================
+
 async function connectRedis(): Promise<void> {
   if (pubClient.status === "wait") {
     await pubClient.connect();
@@ -49,10 +59,19 @@ async function connectRedis(): Promise<void> {
     await subClient.connect();
   }
 
+  if (
+    pubClient.status !== "ready" ||
+    subClient.status !== "ready"
+  ) {
+    throw new Error("Socket Redis clients are not ready");
+  }
+
   console.log("Venuecart Socket.IO Redis connected");
 }
 
-// HTTP server
+// ========================================
+// HTTP SERVER + HEALTH CHECK
+// ========================================
 
 const httpServer = http.createServer((req, res) => {
   console.log("REQUEST URL:", req.url);
@@ -68,7 +87,10 @@ const httpServer = http.createServer((req, res) => {
       JSON.stringify({
         success: true,
         service: "Venuecart Socket.IO",
-        redis: pubClient.status === "ready",
+        redis:
+          pubClient.status === "ready" &&
+          subClient.status === "ready",
+        mongodb: true,
       })
     );
 
@@ -88,29 +110,27 @@ const httpServer = http.createServer((req, res) => {
   );
 });
 
-res.writeHead(404, {
-  "Content-Type": "application/json",
-});
+// ========================================
+// SOCKET.IO INSTANCE
+// ========================================
 
-res.end(JSON.stringify({
-  success: false,
-  message: "Socket server route not found",
-  requestedUrl: req.url,
-}));
-
-// Socket.IO instance will be initialized after Redis connection
 let io: Server;
 
-async function startServer() {
+// ========================================
+// START SERVER
+// ========================================
+
+async function startServer(): Promise<void> {
   try {
-    // 1. Connect database
+    // 1. Connect MongoDB
     await connectDB();
+
     console.log("Venuecart Socket.IO MongoDB connected");
 
-    // 2. Connect Redis clients
+    // 2. Connect Redis
     await connectRedis();
 
-    // 3. Create adapter only after Redis connection
+    // 3. Create Redis adapter
     const redisAdapter = createAdapter(
       pubClient,
       subClient
@@ -119,22 +139,26 @@ async function startServer() {
     // 4. Initialize Socket.IO
     io = new Server(httpServer, {
       path: "/api/socket-io/socket.io",
+
       transports: ["websocket"],
+
       cors: {
         origin: true,
         credentials: true,
       },
+
       adapter: redisAdapter,
+
       pingInterval: 25000,
       pingTimeout: 20000,
     });
 
-    // 5. Authenticate every socket connection
+    // ========================================
+    // SOCKET AUTHENTICATION
+    // ========================================
+
     io.use(async (socket, next) => {
       try {
-        // Ensure Redis is connected before authentication
-        await connectRedis();
-
         const token = String(
           socket.handshake.auth?.token || ""
         ).trim();
@@ -148,7 +172,7 @@ async function startServer() {
         try {
           decoded = jwt.verify(
             token,
-            JWT_SECRET!
+            JWT_SECRET
           ) as jwt.JwtPayload;
         } catch (error: any) {
           return next(
@@ -169,6 +193,7 @@ async function startServer() {
           return next(new Error("USER_ID_MISSING"));
         }
 
+        // Find authenticated user
         const user = await User.findById(userId);
 
         if (!user) {
@@ -192,7 +217,10 @@ async function startServer() {
 
         return next();
       } catch (error: any) {
-        console.error("Socket authentication error:", error);
+        console.error(
+          "Socket authentication error:",
+          error
+        );
 
         return next(
           new Error("SOCKET_AUTH_INTERNAL_ERROR")
@@ -200,20 +228,26 @@ async function startServer() {
       }
     });
 
-    // 6. Join authenticated users to their rooms
+    // ========================================
+    // SOCKET CONNECTION + ROOMS
+    // ========================================
+
     io.on("connection", (socket) => {
       const userId = socket.data.userId;
       const role = socket.data.role;
 
+      // Owner room
       if (role === "owner") {
         socket.join(`owner:${userId}`);
       }
 
+      // Customer room
       if (role === "customer") {
         socket.join(`customer:${userId}`);
         socket.join("customers");
       }
 
+      // Admin room
       if (role === "admin") {
         socket.join("admin");
       }
@@ -229,43 +263,63 @@ async function startServer() {
       });
     });
 
-    // 7. Start persistent HTTP server
+    // ========================================
+    // START HTTP SERVER
+    // ========================================
+
     httpServer.listen(PORT, "0.0.0.0", () => {
       console.log(
         `Venuecart Socket.IO server listening on port ${PORT}`
       );
+
+      console.log(
+        "Venuecart Socket.IO path: /api/socket-io/socket.io"
+      );
     });
 
   } catch (error) {
-    console.error("Socket server startup failed:", error);
+    console.error(
+      "Socket server startup failed:",
+      error
+    );
 
     process.exit(1);
   }
 }
 
-// Graceful shutdown
-async function shutdown() {
+// ========================================
+// GRACEFUL SHUTDOWN
+// ========================================
+
+async function shutdown(): Promise<void> {
   console.log("Shutting down Socket.IO server...");
 
-  if (io) {
-    io.close();
-  }
-
-  httpServer.close();
-
   try {
+    if (io) {
+      io.close();
+    } else if (httpServer.listening) {
+      httpServer.close();
+    }
+
     await Promise.all([
       pubClient.quit(),
       subClient.quit(),
     ]);
-  } catch (error) {
-    console.error("Redis shutdown error:", error);
-  }
 
-  process.exit(0);
+    console.log("Venuecart Socket.IO shutdown complete");
+
+    process.exit(0);
+  } catch (error) {
+    console.error("Shutdown error:", error);
+    process.exit(1);
+  }
 }
 
 process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
+
+// ========================================
+// RUN SERVER
+// ========================================
 
 startServer();
