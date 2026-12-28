@@ -172,7 +172,7 @@ async function startServer(): Promise<void> {
         try {
           decoded = jwt.verify(
             token,
-            JWT_SECRET
+            JWT_SECRET!
           ) as jwt.JwtPayload;
         } catch (error: any) {
           return next(
