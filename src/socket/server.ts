@@ -51,11 +51,17 @@ const subClient = pubClient.duplicate({
 });
 
 pubClient.on("error", (error) => {
-  console.error("Socket Redis publisher error:", error.message);
+  console.error(
+    "Socket Redis publisher error:",
+    error.message
+  );
 });
 
 subClient.on("error", (error) => {
-  console.error("Socket Redis subscriber error:", error.message);
+  console.error(
+    "Socket Redis subscriber error:",
+    error.message
+  );
 });
 
 // ========================================
@@ -75,10 +81,14 @@ async function connectRedis(): Promise<void> {
     pubClient.status !== "ready" ||
     subClient.status !== "ready"
   ) {
-    throw new Error("Socket Redis clients are not ready");
+    throw new Error(
+      "Socket Redis clients are not ready"
+    );
   }
 
-  console.log("Venuecart Socket.IO Redis connected");
+  console.log(
+    "Venuecart Socket.IO Redis connected"
+  );
 }
 
 // ========================================
@@ -107,6 +117,8 @@ const httpServer = http.createServer((req, res) => {
     return;
   }
 
+  // Socket.IO handles its own configured path.
+  // This handler only responds to unrelated HTTP requests.
   res.writeHead(404, {
     "Content-Type": "application/json",
   });
@@ -158,6 +170,7 @@ async function authenticateSocket(
       }
 
       decoded = verified as jwt.JwtPayload;
+
     } catch (error: unknown) {
       const errorName =
         error instanceof Error ? error.name : "";
@@ -212,10 +225,13 @@ async function authenticateSocket(
     socket.data.role = role;
 
     return next();
+
   } catch (error: unknown) {
     console.error(
       "Socket authentication internal error:",
-      error instanceof Error ? error.message : error
+      error instanceof Error
+        ? error.message
+        : error
     );
 
     return next(
@@ -246,11 +262,13 @@ async function startServer(): Promise<void> {
     io = new Server(httpServer, {
       path: "/api/socket-io/socket.io",
 
-      transports: ["websocket"],
+      // Support both transports for compatibility.
+      transports: ["websocket", "polling"],
 
       cors: {
         origin: true,
         credentials: true,
+        methods: ["GET", "POST"],
       },
 
       adapter: redisAdapter,
@@ -259,6 +277,7 @@ async function startServer(): Promise<void> {
       pingTimeout: 20000,
     });
 
+    // JWT authentication
     io.use(authenticateSocket);
 
     // ========================================
@@ -305,6 +324,10 @@ async function startServer(): Promise<void> {
       console.log(
         "Socket path: /api/socket-io/socket.io"
       );
+
+      console.log(
+        "Socket transports: websocket, polling"
+      );
     });
 
   } catch (error) {
@@ -343,8 +366,13 @@ async function shutdown(): Promise<void> {
     );
 
     process.exit(0);
+
   } catch (error) {
-    console.error("Shutdown error:", error);
+    console.error(
+      "Shutdown error:",
+      error
+    );
+
     process.exit(1);
   }
 }
@@ -353,7 +381,7 @@ process.on("SIGTERM", shutdown);
 process.on("SIGINT", shutdown);
 
 // ========================================
-// RUN
+// RUN SERVER
 // ========================================
 
 startServer();
