@@ -26,36 +26,10 @@ const isVercel = process.env.VERCEL === "1";
 app.set("trust proxy", 1);
 
 // CORS configuration
-const allowedOrigins = (process.env.CLIENT_ORIGIN || "")
-  .split(",")
-  .map((origin) => origin.trim().replace(/\/+$/, ""))
-  .filter(Boolean);
-
+// Temporary open origin policy for diagnosing Web CORS.
 const corsOptions: cors.CorsOptions = {
-  origin: (origin, callback) => {
-    // Native mobile applications and server requests
-    if (!origin) {
-      return callback(null, true);
-    }
-
-    // Explicit wildcard configuration
-    if (allowedOrigins.includes("*")) {
-      return callback(null, true);
-    }
-
-    // Allow configured frontend domains
-    const normalizedOrigin = origin.replace(/\/+$/, "");
-
-    if (allowedOrigins.includes(normalizedOrigin)) {
-      return callback(null, true);
-    }
-
-    console.error("CORS blocked origin:", origin);
-
-    return callback(new Error("Origin not allowed by CORS"));
-  },
-
-  credentials: true,
+  origin: true,
+  credentials: false,
 
   methods: [
     "GET",
@@ -78,7 +52,6 @@ const corsOptions: cors.CorsOptions = {
 
 // CORS middleware
 app.use(cors(corsOptions));
-app.options("*", cors(corsOptions));
 
 // Security
 app.use(
