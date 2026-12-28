@@ -53,26 +53,36 @@ async function connectRedis(): Promise<void> {
 }
 
 // HTTP server
-const httpServer = http.createServer((req, res) => {
-  if (req.url === "/health") {
-    res.writeHead(200, {
-      "Content-Type": "application/json",
-    });
+// const httpServer = http.createServer((req, res) => {
+//   if (req.url?.split("?")[0] === "/health")  {
+//     res.writeHead(200, {
+//       "Content-Type": "application/json",
+//     });
 
-    res.end(
-      JSON.stringify({
-        success: true,
-        service: "Venuecart Socket.IO",
-        redis: pubClient.status === "ready",
-      })
-    );
+//     res.end(
+//       JSON.stringify({
+//         success: true,
+//         service: "Venuecart Socket.IO",
+//         redis: pubClient.status === "ready",
+//       })
+//     );
 
-    return;
-  }
+//     return;
+//   }
 
-  res.writeHead(404);
-  res.end("Not found");
+//   res.writeHead(404);
+//   res.end("Not found");
+// });
+
+res.writeHead(404, {
+  "Content-Type": "application/json",
 });
+
+res.end(JSON.stringify({
+  success: false,
+  message: "Socket server route not found",
+  requestedUrl: req.url,
+}));
 
 // Socket.IO instance will be initialized after Redis connection
 let io: Server;
