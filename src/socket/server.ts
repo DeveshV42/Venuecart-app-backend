@@ -53,26 +53,40 @@ async function connectRedis(): Promise<void> {
 }
 
 // HTTP server
-// const httpServer = http.createServer((req, res) => {
-//   if (req.url?.split("?")[0] === "/health")  {
-//     res.writeHead(200, {
-//       "Content-Type": "application/json",
-//     });
 
-//     res.end(
-//       JSON.stringify({
-//         success: true,
-//         service: "Venuecart Socket.IO",
-//         redis: pubClient.status === "ready",
-//       })
-//     );
+const httpServer = http.createServer((req, res) => {
+  console.log("REQUEST URL:", req.url);
 
-//     return;
-//   }
+  const pathname = req.url?.split("?")[0];
 
-//   res.writeHead(404);
-//   res.end("Not found");
-// });
+  if (pathname === "/health") {
+    res.writeHead(200, {
+      "Content-Type": "application/json",
+    });
+
+    res.end(
+      JSON.stringify({
+        success: true,
+        service: "Venuecart Socket.IO",
+        redis: pubClient.status === "ready",
+      })
+    );
+
+    return;
+  }
+
+  res.writeHead(404, {
+    "Content-Type": "application/json",
+  });
+
+  res.end(
+    JSON.stringify({
+      success: false,
+      message: "Socket server route not found",
+      requestedUrl: req.url,
+    })
+  );
+});
 
 res.writeHead(404, {
   "Content-Type": "application/json",
