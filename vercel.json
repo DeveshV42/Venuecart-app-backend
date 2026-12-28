@@ -1,13 +1,22 @@
 
 {
   "version": 2,
+  "fluid": true,
   "builds": [
     {
       "src": "src/index.ts",
       "use": "@vercel/node"
+    },
+    {
+      "src": "api/socket-io.ts",
+      "use": "@vercel/node"
     }
   ],
   "routes": [
+    {
+      "src": "/api/socket-io/(.*)",
+      "dest": "/api/socket-io.ts"
+    },
     {
       "src": "/(.*)",
       "dest": "src/index.ts"
