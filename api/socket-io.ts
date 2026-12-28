@@ -75,57 +75,81 @@ const io = new Server(server, {
 });
 
 // JWT authentication
+
 io.use(async (socket, next) => {
   try {
-    await connectRedis();
+    await redisReady;
     await connectDB();
 
-    const token = String(
-      socket.handshake.auth?.token || ""
-    );
+    const token = String(socket.handshake.auth?.token || "").trim();
 
     if (!token) {
+      console.error("Socket Auth: Token missing");
+      return next(new Error("TOKEN_MISSING"));
+    }
+
+    if (!jwtSecret) {
+      console.error("Socket Auth: JWT_SECRET missing");
+      return next(new Error("JWT_SECRET_MISSING"));
+    }
+
+    let decoded: jwt.JwtPayload;
+
+    try {
+      decoded = jwt.verify(token, jwtSecret) as jwt.JwtPayload;
+    } catch (error: any) {
+      console.error("Socket JWT verification failed:", error.name);
       return next(
-        new Error("Authentication token missing")
+        new Error(
+          error.name === "TokenExpiredError"
+            ? "TOKEN_EXPIRED"
+            : "INVALID_TOKEN"
+        )
       );
     }
 
-    const decoded = jwt.verify(
-      token,
-      jwtSecret
-    ) as jwt.JwtPayload;
+    const userId = decoded.id || decoded.userId || decoded._id;
 
-    if (!decoded.id) {
-      return next(new Error("Invalid token"));
+    if (!userId) {
+      console.error("Socket Auth: User ID missing in JWT payload");
+      return next(new Error("USER_ID_MISSING"));
     }
 
-    const user = await User.findById(decoded.id);
+    const user = await User.findById(userId);
 
-    if (!user || !user.active) {
-      return next(
-        new Error("Invalid or inactive account")
-      );
+    if (!user) {
+      console.error("Socket Auth: User not found:", String(userId));
+      return next(new Error("USER_NOT_FOUND"));
+    }
+
+    if (!user.active) {
+      console.error("Socket Auth: User inactive:", String(userId));
+      return next(new Error("USER_INACTIVE"));
     }
 
     const role = String(user.role);
 
     if (!["customer", "owner", "admin"].includes(role)) {
-      return next(new Error("Invalid user role"));
+      console.error("Socket Auth: Invalid role:", role);
+      return next(new Error("INVALID_ROLE"));
     }
 
     socket.data.userId = String(user._id);
     socket.data.role = role;
 
-    next();
-  } catch (error: any) {
-    console.error(
-      "Socket authentication error:",
-      error?.message || error
-    );
+    console.log(`Socket Auth Success: ${role} (${userId})`);
 
-    next(new Error("Socket authentication failed"));
+    return next();
+  } catch (error: any) {
+    console.error("Socket authentication internal error:", {
+      name: error?.name,
+      message: error?.message,
+    });
+
+    return next(new Error("SOCKET_AUTH_INTERNAL_ERROR"));
   }
 });
+
 
 // Authenticated rooms
 io.on("connection", (socket) => {
