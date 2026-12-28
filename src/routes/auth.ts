@@ -40,9 +40,15 @@ const registerSchema = z.object({
 // ========================================
 
 function generateToken(userId: string): string {
+  const secret = process.env.JWT_SECRET;
+
+  if (!secret || secret.length < 32) {
+    throw new Error("JWT_SECRET is missing or invalid");
+  }
+
   return jwt.sign(
     { id: userId },
-    JWT_SECRET,
+    secret,
     { expiresIn: "7d" }
   );
 }
